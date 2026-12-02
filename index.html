@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>出入金紀錄</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<meta name="theme-color" content="#111418">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="出入金">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mut:#6b7280;--bd:#e3e6ea;--red:#d6336c;--grn:#0f9d58;--acc:#2563eb;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#111418;--card:#1a1f26;--tx:#e8eaed;--mut:#9aa3ad;--bd:#2a313a;--red:#ff6b9a;--grn:#4cd48a;--acc:#6ea0ff}}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px);background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+.w{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:14px}
+.hero{text-align:center}.badge{font-size:22px;font-weight:700}.big{font-size:34px;font-weight:700;margin:4px 0}
+.neg{color:var(--red)}.pos{color:var(--grn)}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.s{background:var(--bg);border-radius:10px;padding:10px}.s b{display:block;font-size:17px}.s span{color:var(--mut);font-size:12px}
+label{font-size:12px;color:var(--mut);display:block;margin-bottom:2px}
+input{width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+.row{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:10px}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:10px 14px;font:inherit;cursor:pointer}
+button.g{background:transparent;color:var(--mut);border:1px solid var(--bd);padding:6px 10px;font-size:13px}
+.tabs{display:flex;gap:6px;margin-bottom:12px}.tabs button{flex:1;background:var(--bg);color:var(--tx);border:1px solid var(--bd)}.tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.sc{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+th,td{padding:7px 6px;border-bottom:1px solid var(--bd);text-align:right}th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}th{color:var(--mut);font-weight:500}
+.x{background:none;color:var(--mut);padding:0 6px;border:0}
+.h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.hint{color:var(--mut);font-size:12px;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="w">
+<h1>💸 出入金紀錄</h1>
+
+<div class="card hero">
+  <div id="badge" class="badge">—</div>
+  <div id="net" class="big">—</div>
+  <div id="sub" class="hint"></div>
+  <div class="row" style="margin-top:12px;text-align:left">
+    <div><label>USDT/TWD 匯率</label><input id="rate" type="number" step="0.001" inputmode="decimal"></div>
+    <div><label>還需賺回</label><div id="need" style="font-size:20px;font-weight:700;padding-top:4px">—</div></div>
+  </div>
+  <div class="h" style="text-align:left"><span class="hint" id="rinfo" style="margin:0"></span>
+    <span><button class="g" id="rf">🔄 更新</button> <button class="g" id="auto" hidden>改回自動</button></span></div>
+</div>
+
+<div class="card"><div class="grid" id="stats"></div></div>
+
+<div class="card">
+  <div class="tabs" id="tabs">
+    <button data-t="dep" class="on">入金</button><button data-t="wd">出金</button><button data-t="tr">交易</button>
+  </div>
+  <div id="form"></div>
+</div>
+
+<div class="card">
+  <div class="h"><b>紀錄</b><span><button class="g" id="exp">複製備份</button> <button class="g" id="imp">匯入</button></span></div>
+  <div class="sc"><table id="tbl"></table></div>
+  <div class="hint">資料只存在這支手機的瀏覽器／App 裡，建議定期複製備份。</div>
+</div>
+</div>
+
+<script>
+const K='crypto_tracker_v1';
+let S={rate:32,auto:true,rateAt:0,rateSrc:'',recs:[]};
+try{const r=localStorage.getItem(K);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}};
+const $=id=>document.getElementById(id);
+const f=(n,d=2)=>Number(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const sg=n=>(n>0?'+':'')+f(n);
+const esc=s=>String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+let tab='dep';
+
+/* ---- 匯率自動更新（依序嘗試，第一個成功的就用） ---- */
+async function j(url){const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);
+  try{const r=await fetch(url,{signal:c.signal,cache:'no-store'});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
+const SRC=[
+ ['MAX',async()=>+(await j('https://max-api.maicoin.com/api/v2/tickers/usdttwd')).last],
+ ['BitoPro',async()=>+(await j('https://api.bitopro.com/v3/tickers/usdt_twd')).data.lastPrice],
+ ['CoinGecko',async()=>+(await j('https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=twd')).tether.twd]
+];
+let busy=false;
+async function fetchRate(force){
+  if(busy||(!S.auto&&!force))return;
+  busy=true;$('rf').textContent='更新中…';
+  let ok=false;
+  for(const [n,fn] of SRC){try{const v=await fn();if(v>0&&isFinite(v)){S.rate=v;S.rateAt=Date.now();S.rateSrc=n;S.auto=true;ok=true;break}}catch(e){}}
+  busy=false;$('rf').textContent='🔄 更新';
+  if(ok)save();else $('rinfo').textContent='⚠️ 抓不到匯率，目前用上次的值，可手動輸入';
+  render(true);
+}
+
+/* ---- 表單 ---- */
+const FORMS={
+ dep:[['twd','花了多少台幣 (TWD)'],['usdt','換到多少 USDT']],
+ wd:[['usdt','提出多少 USDT'],['twd','換回多少台幣 (TWD)']],
+ tr:[['pnl','這筆損益 (USDT，虧損填負數)'],['note','備註（幣種／方向）','text']]
+};
+function renderForm(){
+ const fs=FORMS[tab];
+ $('form').innerHTML='<div class="row"><div><label>日期</label><input id="f_date" type="date" value="'+today()+'"></div>'+
+ '<div><label>'+fs[0][1]+'</label><input id="f_'+fs[0][0]+'" type="'+(fs[0][2]||'number')+'" step="any" inputmode="decimal"></div></div>'+
+ '<div class="row"><div><label>'+fs[1][1]+'</label><input id="f_'+fs[1][0]+'" type="'+(fs[1][2]||'number')+'" step="any" inputmode="decimal"></div>'+
+ '<div style="display:flex;align-items:flex-end"><button id="add" style="width:100%">新增</button></div></div>'+
+ (tab==='dep'?'<div class="hint" id="avg"></div>':'');
+ $('add').onclick=add;
+ if(tab==='dep'){const u=()=>{const t=+$('f_twd').value,s=+$('f_usdt').value;$('avg').textContent=t>0&&s>0?'這筆匯率：'+f(t/s,3)+' TWD/USDT':''};$('f_twd').oninput=u;$('f_usdt').oninput=u}
+}
+function add(){
+ let r={id:Date.now(),type:tab,date:$('f_date').value||today()};
+ if(tab==='tr'){const p=parseFloat($('f_pnl').value);if(isNaN(p))return alert('請填損益');r.pnl=p;r.note=$('f_note').value}
+ else{const t=+$('f_twd').value,u=+$('f_usdt').value;if(!(t>0&&u>0))return alert('請填完整數字');r.twd=t;r.usdt=u}
+ S.recs.push(r);save();renderForm();render();
+}
+
+/* ---- 計算 ---- */
+function calc(){
+ let dT=0,dU=0,wT=0,wU=0,p=0;
+ S.recs.forEach(r=>{if(r.type==='dep'){dT+=r.twd;dU+=r.usdt}else if(r.type==='wd'){wT+=r.twd;wU+=r.usdt}else p+=r.pnl});
+ const eq=dU-wU+p,val=eq*S.rate;
+ return{dT,dU,wT,wU,p,eq,val,net:val+wT-dT,avg:dU?dT/dU:0};
+}
+function render(keepRateInput){
+ const c=calc(),rate=S.rate;
+ if(!(keepRateInput!==true&&document.activeElement===$('rate')))$('rate').value=+Number(rate).toFixed(3);
+ const t=S.rateAt?new Date(S.rateAt).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'}):'';
+ $('rinfo').textContent=S.auto?(S.rateSrc?'自動｜'+S.rateSrc+'｜'+t+' 更新':'自動更新中…'):'手動輸入中（不會自動更新）';
+ $('auto').hidden=S.auto;
+ const b=$('badge'),n=$('net');
+ if(!S.recs.length){b.textContent='還沒有紀錄';b.className='badge';n.textContent='—';n.className='big';$('sub').textContent='先新增一筆入金吧';$('need').textContent='—'}
+ else{
+  const ok=c.net>=0;
+  b.textContent=ok?'🏆 取回榮耀':'🥲 尚未取回榮耀';b.className='badge '+(ok?'pos':'neg');
+  n.textContent=sg(c.net)+' TWD';n.className='big '+(ok?'pos':'neg');
+  $('sub').textContent='約 '+sg(c.net/rate)+' USDT（依目前匯率）';
+  $('need').innerHTML=ok?'<span class="pos">已回本 ✓</span>':'<span class="neg">'+f(-c.net/rate)+' USDT</span><div class="hint">≈ '+f(-c.net,0)+' TWD</div>';
+ }
+ const st=[['總入金 TWD',f(c.dT,0)],['總入金 USDT',f(c.dU)],['平均入金匯率',c.avg?f(c.avg,3):'—'],['交易累計損益 USDT',sg(c.p)],
+  ['已出金 USDT',f(c.wU)],['已出金換回 TWD',f(c.wT,0)],['帳戶剩餘 USDT',f(c.eq)],['剩餘折合 TWD',f(c.val,0)]];
+ $('stats').innerHTML=st.map(x=>'<div class="s"><span>'+x[0]+'</span><b>'+x[1]+'</b></div>').join('');
+ const T={dep:'入金',wd:'出金',tr:'交易'};
+ const rows=[...S.recs].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+ $('tbl').innerHTML='<tr><th>日期</th><th>類型</th><th>TWD</th><th>USDT</th><th>備註</th><th></th></tr>'+
+  (rows.map(r=>'<tr><td>'+r.date+'</td><td>'+T[r.type]+'</td><td>'+(r.twd!=null?f(r.twd,0):'')+'</td><td class="'+(r.type==='tr'?(r.pnl>=0?'pos':'neg'):'')+'">'+(r.type==='tr'?sg(r.pnl):f(r.usdt))+'</td><td>'+esc(r.note||(r.twd?f(r.twd/r.usdt,3):''))+'</td><td><button class="x" data-id="'+r.id+'">✕</button></td></tr>').join('')||'<tr><td colspan="6" style="text-align:center;color:var(--mut)">尚無紀錄</td></tr>');
+ $('tbl').querySelectorAll('.x').forEach(x=>x.onclick=()=>{if(confirm('刪除這筆？')){S.recs=S.recs.filter(r=>r.id!=x.dataset.id);save();render()}});
+}
+
+/* ---- 事件 ---- */
+$('rate').oninput=e=>{const v=parseFloat(e.target.value);if(v>0){S.rate=v;S.auto=false;save();render(true)}};
+$('rf').onclick=()=>fetchRate(true);
+$('auto').onclick=()=>{S.auto=true;save();fetchRate(true)};
+$('tabs').onclick=e=>{const t=e.target.dataset.t;if(!t)return;tab=t;[...$('tabs').children].forEach(b=>b.classList.toggle('on',b.dataset.t===t));renderForm()};
+$('exp').onclick=async()=>{const s=JSON.stringify({rate:S.rate,recs:S.recs});
+  try{await navigator.clipboard.writeText(s);alert('已複製！貼到備忘錄／LINE 存起來即可')}catch(e){prompt('複製這段文字存起來：',s)}};
+$('imp').onclick=()=>{const t=prompt('貼上備份文字：');if(!t)return;
+  try{const o=JSON.parse(t);if(!Array.isArray(o.recs))throw 0;S.recs=o.recs;if(o.rate>0&&!S.auto)S.rate=o.rate;save();render()}catch(e){alert('格式不正確')}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)fetchRate()});
+setInterval(()=>{if(!document.hidden)fetchRate()},60000);
+
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+renderForm();render();fetchRate();
+</script>
+</body>
+</html>
